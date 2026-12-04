@@ -589,9 +589,9 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
             <div className="field"><label>Folder <span className="hint">where the PDF is filed</span></label>
               <input value={form.file_path} onChange={(e) => updateField("file_path", e.target.value)} className="input" spellCheck={false}
                 placeholder="C:\Users\neilw\IKB Engineering\Projects - Documents\10372_Alma\03_TEMPWRKS\01_WHC\INSP" /></div>
-            <div className="field" style={{ marginTop: 12 }}><label>File name <span className="hint">.pdf added if left off</span></label>
+            <div className="field" style={{ marginTop: 12 }}><label>File name <span className="hint">left empty: the date and subject below</span></label>
               <input value={form.file_name} onChange={(e) => updateField("file_name", e.target.value)} className="input" spellCheck={false}
-                placeholder={`${form.ikb_reference || "10372"} ${form.subject || "Pre-pour inspection"}`} /></div>
+                placeholder={pdfFilename(form)} /></div>
             <p className="hint-line" style={{ margin: "10px 0 0" }}>
               {"// the name fills the save dialog; the folder goes on the clipboard, to paste into its File name box"}
             </p>
@@ -699,13 +699,23 @@ async function copyText(text) {
   }
 }
 
-// The name to save under: the one typed on the report, or the old derived
-// name when the field is empty. Only the characters Windows refuses in a
-// filename are replaced, so a name typed with spaces and brackets reaches the
-// dialog looking the way it was typed.
+// YYMMDD_Title, the way these are named on the share: the report's own date,
+// not today's, so a report written up the morning after an inspection is
+// still filed under the day it was inspected. A report with no date keeps the
+// title alone rather than carrying a made-up one.
+function defaultFileName(rd) {
+  const [y, m, d] = (rd.date || "").slice(0, 10).split("-");
+  const title = (rd.subject || rd.project_name || "inspection").trim();
+  return y && m && d ? `${y.slice(2)}${m}${d}_${title}` : title;
+}
+
+// The name to save under: the one typed on the report, or YYMMDD_Title when
+// that field is empty. Only the characters Windows refuses in a filename are
+// replaced, so a name typed with spaces and brackets reaches the dialog
+// looking the way it was typed.
 function pdfFilename(rd) {
   const typed = (rd.file_name || "").trim().replace(/\.pdf$/i, "");
-  const base = (typed || `${rd.ikb_reference || "report"}_${rd.subject || "inspection"}`).replace(/[\\/:*?"<>|]/g, "-").trim();
+  const base = (typed || defaultFileName(rd)).replace(/[\\/:*?"<>|]/g, "-").trim();
   return `${base || "report"}.pdf`;
 }
 
