@@ -28,6 +28,8 @@ function emptyForm() {
     date: today(),
     ikb_reference: "",
     project_name: "",
+    file_path: "",
+    file_name: "",
     issued_by: "Neil Williams",
     subject: "",
     ref_docs: [""],
@@ -57,6 +59,7 @@ export const LIST_COLUMNS = [
   "project_name", "issued_by", "subject", "ref_docs", "caveats",
   "item1_text", "item2_text", "item3_text", "created_at", "items",
   "hide_caveats", "hide_ref_docs", "hide_items", "hide_image",
+  "file_path", "file_name",
 ].join(",");
 
 // `projects` is every project, so a report already written against an archived
@@ -168,6 +171,8 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
       date: form.date || null,
       ikb_reference: form.ikb_reference,
       project_name: form.project_name,
+      file_path: form.file_path,
+      file_name: form.file_name,
       issued_by: form.issued_by,
       subject: form.subject,
       ref_docs: JSON.stringify(form.ref_docs),
@@ -220,6 +225,8 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
       date: full.date || "",
       ikb_reference: full.ikb_reference || "",
       project_name: full.project_name || "",
+      file_path: full.file_path || "",
+      file_name: full.file_name || "",
       issued_by: full.issued_by || "Neil Williams",
       subject: full.subject || "",
       ref_docs: safeJson(full.ref_docs, [""]),
@@ -435,7 +442,17 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
         drawFooter(doc, ml, ph);
       }
 
-      const filename = `${rd.ikb_reference || "report"}_${rd.subject || "inspection"}.pdf`.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const filename = pdfFilename(rd);
+
+      // The folder typed on the report cannot be handed to the dialog: there
+      // is no path anywhere in the File System Access API, by design. What it
+      // can do is ride on the clipboard, because Windows takes a full path in
+      // the File name box of a save dialog and saves straight to it. This has
+      // to happen before the dialog opens — once it is up, the page is no
+      // longer focused and the clipboard is closed to it.
+      const target = clipboardTarget(rd, filename);
+      const copied = await copyText(target);
+      const savedNote = (name) => (copied ? `Saved ${name} — ${target} is on the clipboard` : `Saved ${name}`);
 
       // Use Save As dialog if browser supports it, otherwise fall back to download
       if (window.showSaveFilePicker) {
@@ -460,22 +477,20 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
           const writable = await handle.createWritable();
           await writable.write(doc.output("blob"));
           await writable.close();
-          // Where the file went is not something the page can know: a file
-          // handle carries the name and nothing else, by design. So the name
-          // is what goes on the clipboard, to be pasted into the File name box
-          // of an attach dialog instead of retyped.
-          const copied = await copyText(handle.name);
-          setPdfNote(copied ? `Saved ${handle.name} — filename copied, paste it into the attach dialog` : `Saved ${handle.name}`);
+          // Where it actually went is not something the page can know — a
+          // file handle carries the name and nothing else — so the note says
+          // what was written and what is on the clipboard, not a path.
+          setPdfNote(savedNote(handle.name));
         } catch (saveErr) {
           // User cancelled the dialog — don't treat as error
           if (saveErr.name !== "AbortError") {
             doc.save(filename);
-            await noteDownload(filename, setPdfNote);
+            setPdfNote(savedNote(filename).replace("Saved", "Downloaded"));
           }
         }
       } else {
         doc.save(filename);
-        await noteDownload(filename, setPdfNote);
+        setPdfNote(savedNote(filename).replace("Saved", "Downloaded"));
       }
     } catch (err) {
       console.error("PDF generation failed:", err);
@@ -567,6 +582,19 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
               <div className="field" style={{ gridColumn: "1 / -1" }}><label>Subject</label>
                 <input value={form.subject} onChange={(e) => updateField("subject", e.target.value)} className="input" /></div>
             </div>
+          </div>
+
+          <div className="card">
+            <div className="section-title">filing</div>
+            <div className="field"><label>Folder <span className="hint">where the PDF is filed</span></label>
+              <input value={form.file_path} onChange={(e) => updateField("file_path", e.target.value)} className="input" spellCheck={false}
+                placeholder="C:\Users\neilw\IKB Engineering\Projects - Documents\10372_Alma\03_TEMPWRKS\01_WHC\INSP" /></div>
+            <div className="field" style={{ marginTop: 12 }}><label>File name <span className="hint">.pdf added if left off</span></label>
+              <input value={form.file_name} onChange={(e) => updateField("file_name", e.target.value)} className="input" spellCheck={false}
+                placeholder={`${form.ikb_reference || "10372"} ${form.subject || "Pre-pour inspection"}`} /></div>
+            <p className="hint-line" style={{ margin: "10px 0 0" }}>
+              {"// the name fills the save dialog; the folder goes on the clipboard, to paste into its File name box"}
+            </p>
           </div>
 
           <div className="card">
@@ -671,10 +699,22 @@ async function copyText(text) {
   }
 }
 
-// The download fallback, where the browser chooses the folder itself.
-async function noteDownload(filename, setPdfNote) {
-  const copied = await copyText(filename);
-  setPdfNote(copied ? `Downloaded ${filename} — filename copied to the clipboard` : `Downloaded ${filename}`);
+// The name to save under: the one typed on the report, or the old derived
+// name when the field is empty. Only the characters Windows refuses in a
+// filename are replaced, so a name typed with spaces and brackets reaches the
+// dialog looking the way it was typed.
+function pdfFilename(rd) {
+  const typed = (rd.file_name || "").trim().replace(/\.pdf$/i, "");
+  const base = (typed || `${rd.ikb_reference || "report"}_${rd.subject || "inspection"}`).replace(/[\\/:*?"<>|]/g, "-").trim();
+  return `${base || "report"}.pdf`;
+}
+
+// What goes on the clipboard: the whole path when the report carries a
+// folder, which is what the File name box of a save dialog will take, and
+// otherwise just the name, which is still worth having for an attach dialog.
+function clipboardTarget(rd, filename) {
+  const dir = (rd.file_path || "").trim().replace(/[\\/]+$/, "");
+  return dir ? `${dir}\\${filename}` : filename;
 }
 
 function safeJson(val, fallback) {
