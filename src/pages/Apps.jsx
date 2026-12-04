@@ -26,6 +26,7 @@ const APPS = [
   { name: "Hazard Tool", group: "Tools", url: "https://hazard-tool.netlify.app", repo: "hazard-tool", desc: "Site wind parameters from Revolutio's Hazard API." },
   { name: "Concrete Pressure", group: "Tools", url: "https://concrete-pressure.netlify.app", repo: "concrete_pressure", desc: "Concrete pressure calculator (repo not cloned locally)." },
   { name: "IKB Tasks", group: "Tools", url: "https://ikbtasks.netlify.app", repo: "ikb-tasks", desc: "This app: tasks, time sheets and reports." },
+  { name: "Section Library", group: "Tools", url: "https://ikbi-section-library.netlify.app", repo: "section-library", desc: "Searchable Australian steel section properties from the SPACE GASS 14.5 standard libraries." },
 
   // Websites
   { name: "IKB Engineering", group: "Websites", url: "https://ikbeng.com", repo: "ikbe-website", desc: "IKB Engineering company website." },
