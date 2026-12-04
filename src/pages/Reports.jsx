@@ -442,12 +442,16 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
         try {
           const handle = await window.showSaveFilePicker({
             suggestedName: filename,
-            // The browser remembers the folder last used under this id and
-            // reopens the dialog there, which saves walking down the project
-            // tree for every report. `startIn` only applies the first time,
-            // before there is a remembered folder.
-            id: "ikb-inspection-reports",
-            startIn: "documents",
+            // The browser remembers one folder per picker id, so the id is
+            // keyed to the project: the dialog opens at that project's own
+            // folder rather than wherever a report for some other project was
+            // last saved. Keying it to the project rather than the report
+            // means a project's second report, and every one after it, starts
+            // in the right place too. Reports with no project picked share one
+            // id. Nothing is passed for `startIn`, so the first report of a
+            // project opens wherever this app last saved, which is a level or
+            // two from where its folder belongs.
+            id: pickerId(rd),
             types: [{
               description: "PDF Document",
               accept: { "application/pdf": [".pdf"] },
@@ -645,6 +649,15 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
 }
 
 // ─── HELPERS ───────────────────────────────────────────────────────────────
+
+// Which remembered folder the save dialog should open at. The project id is a
+// number, which keeps this inside what the browser accepts for a picker id:
+// letters, digits, `_` and `-`, up to 32 characters. An id it rejects would
+// throw and send the report to the downloads folder instead, so nothing but
+// the id goes in here.
+function pickerId(rd) {
+  return rd.project_id ? `ikb-report-p${rd.project_id}` : "ikb-report-noproject";
+}
 
 // Copying can be refused — an older browser, or a window that lost focus
 // while the save dialog was up — and a PDF that saved should not look like it
