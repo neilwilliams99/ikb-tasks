@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { jsPDF } from "jspdf";
 import { LOGO_BASE64 } from "../logoBase64.js";
 import { supabase } from "../lib/supabase.js";
@@ -70,7 +70,16 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
   const [editingId, setEditingId] = useState(null);
   const [generating, setGenerating] = useState(null); // id of report being generated ("form" for the open form)
   const [opening, setOpening] = useState(null);       // id of report being opened for edit
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(null);         // null | "save" | "copy"
+  const [pdfNote, setPdfNote] = useState("");         // what happened to the last PDF saved
+
+  // The note is a confirmation, not a record: it clears itself so a stale
+  // filename is not left sitting under the heading.
+  useEffect(() => {
+    if (!pdfNote) return;
+    const t = setTimeout(() => setPdfNote(""), 15000);
+    return () => clearTimeout(t);
+  }, [pdfNote]);
 
   const [form, setForm] = useState(emptyForm);
   const savedForm = useRef(JSON.stringify(emptyForm())); // to detect unsaved changes
@@ -148,7 +157,10 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
   };
 
   // Save report to Supabase. The form is only cleared once the save succeeds.
-  const saveReport = async () => {
+  // `asCopy` ignores the report the form was opened from and inserts a new one,
+  // so an existing report can be used as the starting point for another without
+  // the original changing.
+  const saveReport = async (asCopy = false) => {
     const payload = {
       project_id: form.project_id,
       to_company: form.to_company,
@@ -168,12 +180,12 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
       image_data: form.image || null,
     };
 
-    setSaving(true);
+    setSaving(asCopy ? "copy" : "save");
     try {
       // The row the database hands back goes straight into the library, so it
       // is right without reloading the whole list. New reports go to the front
       // of it, which is where created_at.desc puts them.
-      if (editingId) {
+      if (editingId && !asCopy) {
         const [updated] = await supabase.from("inspection_reports").update(payload, editingId);
         if (updated) setReports((prev) => prev.map((r) => (r.id === editingId ? updated : r)));
       } else {
@@ -181,10 +193,10 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
         if (created) setReports((prev) => [created, ...prev]);
       }
     } catch {
-      setSaving(false);
+      setSaving(null);
       return; // keep the form so nothing is lost; the error toast explains why
     }
-    setSaving(false);
+    setSaving(null);
     savedForm.current = JSON.stringify(form);
     setEditingId(null);
     setForm(emptyForm());
@@ -244,6 +256,7 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
   // ─── PDF GENERATION ────────────────────────────────────────────────────
   const generatePdf = async (reportData) => {
     setGenerating(reportData?.id ?? "form");
+    setPdfNote("");
     try {
       const doc = new jsPDF({ unit: "mm", format: "a4" });
       const pw = 210, ph = 297;
@@ -429,6 +442,12 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
         try {
           const handle = await window.showSaveFilePicker({
             suggestedName: filename,
+            // The browser remembers the folder last used under this id and
+            // reopens the dialog there, which saves walking down the project
+            // tree for every report. `startIn` only applies the first time,
+            // before there is a remembered folder.
+            id: "ikb-inspection-reports",
+            startIn: "documents",
             types: [{
               description: "PDF Document",
               accept: { "application/pdf": [".pdf"] },
@@ -437,14 +456,22 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
           const writable = await handle.createWritable();
           await writable.write(doc.output("blob"));
           await writable.close();
+          // Where the file went is not something the page can know: a file
+          // handle carries the name and nothing else, by design. So the name
+          // is what goes on the clipboard, to be pasted into the File name box
+          // of an attach dialog instead of retyped.
+          const copied = await copyText(handle.name);
+          setPdfNote(copied ? `Saved ${handle.name} — filename copied, paste it into the attach dialog` : `Saved ${handle.name}`);
         } catch (saveErr) {
           // User cancelled the dialog — don't treat as error
           if (saveErr.name !== "AbortError") {
             doc.save(filename);
+            await noteDownload(filename, setPdfNote);
           }
         }
       } else {
         doc.save(filename);
+        await noteDownload(filename, setPdfNote);
       }
     } catch (err) {
       console.error("PDF generation failed:", err);
@@ -472,11 +499,18 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
         )}
       </PageHead>
 
+      {pdfNote && (
+        <p className="hint-line" style={{ margin: "0 0 12px" }}>// {pdfNote}</p>
+      )}
+
       {/* ═══ LIBRARY ═══ */}
       {view === "library" && (
         <>
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search reports (ref, project, client, subject)"
-            className="input" style={{ maxWidth: 420, marginBottom: 12 }} />
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search reports (ref, project, client, subject)"
+              className="input" style={{ maxWidth: 420 }} />
+            {search && <button onClick={() => setSearch("")} className="btn btn-sm btn-ghost">Clear</button>}
+          </div>
           <div className="table">
             <div className="row head">
               <div className="col-head" style={{ width: 100, flex: "none" }}>Ref</div>
@@ -598,7 +632,11 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
             <button onClick={backToLibrary} className="btn btn-ghost">Cancel</button>
             <button onClick={() => emailReport()} className="btn btn-ghost">Email</button>
             <button onClick={() => generatePdf()} disabled={generating !== null} className="btn btn-outline">{generating !== null ? "Generating…" : "Generate PDF"}</button>
-            <button onClick={saveReport} disabled={saving} className="btn btn-primary">{saving ? "Saving…" : editingId ? "Update report" : "Save report"}</button>
+            {editingId && (
+              <button onClick={() => saveReport(true)} disabled={saving !== null} title="Keep the original as it was and save these changes as a new report"
+                className="btn btn-outline">{saving === "copy" ? "Saving copy…" : "Save as copy"}</button>
+            )}
+            <button onClick={() => saveReport()} disabled={saving !== null} className="btn btn-primary">{saving === "save" ? "Saving…" : editingId ? "Update report" : "Save report"}</button>
           </div>
         </div>
       )}
@@ -607,6 +645,25 @@ export default function Reports({ projects, pickable, reports, setReports, loadi
 }
 
 // ─── HELPERS ───────────────────────────────────────────────────────────────
+
+// Copying can be refused — an older browser, or a window that lost focus
+// while the save dialog was up — and a PDF that saved should not look like it
+// failed because of it, so the caller is told rather than thrown at.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// The download fallback, where the browser chooses the folder itself.
+async function noteDownload(filename, setPdfNote) {
+  const copied = await copyText(filename);
+  setPdfNote(copied ? `Downloaded ${filename} — filename copied to the clipboard` : `Downloaded ${filename}`);
+}
+
 function safeJson(val, fallback) {
   if (Array.isArray(val)) return val;
   try { return JSON.parse(val); } catch { return fallback; }
