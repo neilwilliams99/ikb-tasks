@@ -41,7 +41,7 @@ function emptyForm() {
     items: [
       { text: "Pre-pour inspection is limited to checking the formwork has been installed generally in accordance with the reference documents." },
       { text: "Inspection was undertaken in person." },
-      { text: "Amendments required on site prior to Pour (refer IKB Engineering mark-up):\nRefer to comments on page 2." },
+      { text: "Amendments required on site prior to pour. Refer to comments on page 2." },
     ],
     image: null,
     imagePreview: null,
